@@ -234,6 +234,7 @@ export async function undoLastOrganization(api) {
 
   for (const live of await api.tabs.query({})) {
     if (
+      isRestorable(live) &&
       originalGroupIds.has(live.id) &&
       live.groupId !== NO_GROUP &&
       live.groupId !== originalGroupIds.get(live.id)
