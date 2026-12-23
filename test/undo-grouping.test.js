@@ -169,3 +169,22 @@ test("undo keeps a loose tab out of a group it lands inside", async () => {
   assert.deepEqual(result.warnings, []);
   assert.deepEqual(layout(), [[[9, NO_GROUP], [1, 50], [2, 50], [3, NO_GROUP]]]);
 });
+
+test("undo leaves a tab in the group the user moved it to after apply", async () => {
+  const { api, layout } = orderedBrowser(
+    snapshotOf({ 1: [[1, 50], [2, NO_GROUP], [3, NO_GROUP]] }, [50]),
+    { 1: [{ id: 1, groupId: 50 }, { id: 2, groupId: 50 }, { id: 3, groupId: NO_GROUP }] },
+  );
+  const getStored = api.storage.local.get;
+  api.storage.local.get = async (keys) => ({
+    ...await getStored(keys),
+    undoAppliedLayout: {
+      tabs: [[1, 1, 50, false], [2, 1, NO_GROUP, false], [3, 1, NO_GROUP, false]],
+    },
+  });
+
+  const result = await undoLastOrganization(api);
+
+  assert.equal(result.skippedTabs, 1);
+  assert.deepEqual(layout(), [[[1, 50], [2, 50], [3, NO_GROUP]]]);
+});
