@@ -225,6 +225,27 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
     }
   }
 
+  // Apply can merge tabs from several windows into a surviving group. Take them out
+  // first, or moving that group back would carry them along and could empty, and so
+  // close, the window they belong in.
+  const originalGroupIds = new Map(
+    snapshot.windows.flatMap((window) => window.tabs.map((tab) => [tab.id, tab.groupId])),
+  );
+
+  for (const live of await api.tabs.query({})) {
+    if (
+      originalGroupIds.has(live.id) &&
+      live.groupId !== NO_GROUP &&
+      live.groupId !== originalGroupIds.get(live.id)
+    ) {
+      try {
+        await api.tabs.ungroup(live.id);
+      } catch (error) {
+        warnings.push(`Tab ${live.id} could not be ungrouped: ${error.message}`);
+      }
+    }
+  }
+
   const liveGroups = new Map(
     (await api.tabGroups.query({})).map((group) => [group.id, group]),
   );
@@ -413,6 +434,13 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
         const targetTabs = await api.tabs.query({ windowId: targetWindowId });
         const index = Math.min(desiredIndex, targetTabs.length);
         await api.tabs.move(expected.id, { windowId: targetWindowId, index });
+
+        // Firefox adds a tab to a group when it lands between two of its members.
+        // Ceiling: ungrouping leaves the tab beside that group, so its position can
+        // differ from the snapshot. Upgrade path: restore group order before tabs.
+        if ((await api.tabs.get(expected.id)).groupId !== NO_GROUP) {
+          await api.tabs.ungroup(expected.id);
+        }
         await removeAnchor(targetWindowId);
         restoredTabs += 1;
         log("undo:tab-restored", {
