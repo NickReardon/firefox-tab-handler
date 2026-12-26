@@ -73,6 +73,38 @@ function renderList(selector, items) {
   }
 }
 
+export function saveSummary({ savedTabs, savedEntries, leftOpen }) {
+  const saved = `Saved ${savedTabs} tab${savedTabs === 1 ? "" : "s"} in ${savedEntries} ${savedEntries === 1 ? "entry" : "entries"}.`;
+  return leftOpen
+    ? `${saved} ${leftOpen} tab${leftOpen === 1 ? " was" : "s were"} left open.`
+    : saved;
+}
+
+function initSavedTabs() {
+  const saveButton = document.querySelector("#save-window");
+  const result = document.querySelector("#save-result");
+
+  document.querySelector("#open-saved").addEventListener("click", async () => {
+    await browser.tabs.create({ url: browser.runtime.getURL("saved.html") });
+    window.close();
+  });
+  saveButton.addEventListener("click", async () => {
+    saveButton.disabled = true;
+
+    try {
+      const { id: windowId } = await browser.windows.getCurrent();
+      const saved = await browser.runtime.sendMessage({ type: "saved:save-window", windowId });
+      result.setAttribute("role", "status");
+      result.textContent = saveSummary(saved);
+    } catch (error) {
+      result.setAttribute("role", "alert");
+      result.textContent = `Could not save tabs: ${error.message}`;
+    } finally {
+      saveButton.disabled = false;
+    }
+  });
+}
+
 async function loadPreview() {
   const status = document.querySelector("#status");
   const preview = document.querySelector("#preview");
@@ -202,5 +234,6 @@ async function loadPreview() {
 }
 
 if (typeof document !== "undefined") {
+  initSavedTabs();
   loadPreview();
 }

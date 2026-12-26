@@ -6,6 +6,8 @@ import {
   CONTEXT_AUTO_SORT_MENU_ID,
   CONTEXT_NO_MATCH_MENU_ID,
   CONTEXT_OTHER_GROUPS_MENU_ID,
+  CONTEXT_SAVE_GROUP_MENU_ID,
+  CONTEXT_SAVE_TABS_MENU_ID,
   handleContextMenuClick,
   refreshContextMenu,
   registerContextMenu,
@@ -102,7 +104,7 @@ test("registers every action at the top level of the tab menu", async () => {
     title: "Preview full plan",
     contexts: ["tab"],
   }]);
-  assert.equal(calls.filter(([type]) => type === "create").length, 6);
+  assert.equal(calls.filter(([type]) => type === "create").length, 8);
   assert.ok(calls.filter(([type]) => type === "create")
     .every(([, details]) => details.parentId === undefined));
 });
@@ -318,9 +320,11 @@ test("directly applies auto-sort and explicit group actions", async () => {
       auto.api,
       { menuItemId: CONTEXT_AUTO_SORT_MENU_ID },
       tabs[0],
-      async (scope) => {
-        autoScope = scope;
-        return { applied: true };
+      {
+        applyScope: async (scope) => {
+          autoScope = scope;
+          return { applied: true };
+        },
       },
     ),
     { applied: true },
@@ -338,9 +342,11 @@ test("directly applies auto-sort and explicit group actions", async () => {
       explicit.api,
       { menuItemId: "sort-matching-rule:docs" },
       tabs[0],
-      async (scope) => {
-        appliedScope = scope;
-        return { applied: true };
+      {
+        applyScope: async (scope) => {
+          appliedScope = scope;
+          return { applied: true };
+        },
       },
     ),
     { applied: true },
@@ -364,7 +370,7 @@ test("auto-sort skips possible matches and explicit moves include same-name rule
       auto.api,
       { menuItemId: CONTEXT_AUTO_SORT_MENU_ID },
       tabs[0],
-      async (scope) => { autoScope = scope; },
+      { applyScope: async (scope) => { autoScope = scope; } },
     ),
     undefined,
   );
@@ -376,7 +382,7 @@ test("auto-sort skips possible matches and explicit moves include same-name rule
     explicit.api,
     { menuItemId: "sort-matching-rule:work" },
     tabs[0],
-    async (scope) => { appliedScope = scope; },
+    { applyScope: async (scope) => { appliedScope = scope; } },
   );
   assert.deepEqual(appliedScope, { windowId: 4, tabIds: [1, 2], ruleId: "work" });
 });
@@ -402,4 +408,46 @@ test("opens only the full plan in the toolbar popup", async () => {
     tab,
   );
   assert.equal(popupOpened, true);
+});
+
+test("offers to save the clicked tab, the selection, or the clicked tab's group", async () => {
+  const grouped = looseTab(1, { groupId: 9 });
+  const single = contextApi({ tabs: [grouped], groups: [{ id: 9, title: "R&D" }] });
+  await refreshContextMenu(single.api, grouped);
+  assert.deepEqual(lastUpdate(single.calls, CONTEXT_SAVE_TABS_MENU_ID), {
+    title: "Save and close tab",
+    enabled: true,
+  });
+  assert.deepEqual(lastUpdate(single.calls, CONTEXT_SAVE_GROUP_MENU_ID), {
+    title: "Save and close group R&&D",
+    visible: true,
+  });
+
+  const selection = [1, 2].map((id) => looseTab(id, { highlighted: true, pinned: true }));
+  const multiple = contextApi({ tabs: selection });
+  await refreshContextMenu(multiple.api, selection[0]);
+  assert.deepEqual(lastUpdate(multiple.calls, CONTEXT_SAVE_TABS_MENU_ID), {
+    title: "Save and close 2 tabs",
+    enabled: false,
+  });
+  assert.equal(lastUpdate(multiple.calls, CONTEXT_SAVE_GROUP_MENU_ID).visible, false);
+});
+
+test("passes the whole selection or the clicked group to the save actions", async () => {
+  const selection = [1, 2].map((id) => looseTab(id, { highlighted: true, groupId: 9 }));
+  const { api } = contextApi({ tabs: selection });
+  const saved = [];
+  const actions = {
+    saveSelectedTabs: async (...args) => saved.push(["tabs", ...args]),
+    saveGroup: async (...args) => saved.push(["group", ...args]),
+  };
+
+  await handleContextMenuClick(
+    api, { menuItemId: CONTEXT_SAVE_TABS_MENU_ID }, selection[1], actions,
+  );
+  await handleContextMenuClick(
+    api, { menuItemId: CONTEXT_SAVE_GROUP_MENU_ID }, selection[1], actions,
+  );
+
+  assert.deepEqual(saved, [["tabs", 4, [1, 2]], ["group", 4, 9]]);
 });

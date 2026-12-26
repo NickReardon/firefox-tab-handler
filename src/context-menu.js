@@ -1,7 +1,10 @@
 import { matchesGroup, matchesRule, primaryRule } from "./planner.js";
 import { getRules } from "./rules.js";
+import { canSaveTab } from "./saved-tabs.js";
 
 export const CONTEXT_FULL_PREVIEW_MENU_ID = "preview-full-plan";
+export const CONTEXT_SAVE_TABS_MENU_ID = "save-selected-tabs";
+export const CONTEXT_SAVE_GROUP_MENU_ID = "save-tab-group";
 export const CONTEXT_AUTO_SORT_MENU_ID = "auto-sort-selected";
 export const CONTEXT_OTHER_GROUPS_MENU_ID = "other-possible-groups";
 export const CONTEXT_NO_MATCH_MENU_ID = "no-matching-rule";
@@ -21,6 +24,17 @@ export async function registerContextMenu(api) {
       id: CONTEXT_FULL_PREVIEW_MENU_ID,
       title: "Preview full plan",
       contexts: ["tab"],
+    },
+    {
+      id: CONTEXT_SAVE_TABS_MENU_ID,
+      title: "Save and close tab",
+      contexts: ["tab"],
+    },
+    {
+      id: CONTEXT_SAVE_GROUP_MENU_ID,
+      title: "Save and close group",
+      contexts: ["tab"],
+      visible: false,
     },
     {
       id: FIRST_SEPARATOR_ID,
@@ -77,6 +91,14 @@ export async function refreshContextMenu(api, clickedTab) {
 
   await Promise.all([
     ...dynamicRuleMenuIds.map((id) => api.menus.remove(id).catch(() => {})),
+    api.menus.update(CONTEXT_SAVE_TABS_MENU_ID, {
+      title: single ? "Save and close tab" : `Save and close ${tabs.length} tabs`,
+      enabled: tabs.some(canSaveTab),
+    }),
+    api.menus.update(CONTEXT_SAVE_GROUP_MENU_ID, {
+      title: saveGroupTitle(groupNames.get(clickedTab.groupId)),
+      visible: groupNames.has(clickedTab.groupId),
+    }),
     api.menus.update(FIRST_SEPARATOR_ID, { visible: showAuto }),
     api.menus.update(CONTEXT_AUTO_SORT_MENU_ID, {
       title: autoSortTitle(single, autoTargets.size, autoNames),
@@ -113,6 +135,13 @@ export async function refreshContextMenu(api, clickedTab) {
     return id;
   });
   await api.menus.refresh();
+}
+
+// Firefox reads a single ampersand in a menu title as an access key.
+function saveGroupTitle(name) {
+  return name
+    ? `Save and close group ${name.replaceAll("&", "&&")}`
+    : "Save and close group";
 }
 
 // Maps each loose, unpinned tab to the group name its primary rule sorts it
@@ -178,10 +207,17 @@ export function hideContextMenu() {
   menuGeneration += 1;
 }
 
-export async function handleContextMenuClick(api, info, clickedTab, applyScope) {
+export async function handleContextMenuClick(api, info, clickedTab, actions) {
   if (info.menuItemId === CONTEXT_FULL_PREVIEW_MENU_ID) {
     await api.action.openPopup();
     return undefined;
+  }
+  if (info.menuItemId === CONTEXT_SAVE_TABS_MENU_ID) {
+    const tabs = await getContextTabs(api, clickedTab);
+    return actions.saveSelectedTabs(clickedTab.windowId, tabs.map((tab) => tab.id));
+  }
+  if (info.menuItemId === CONTEXT_SAVE_GROUP_MENU_ID) {
+    return actions.saveGroup(clickedTab.windowId, clickedTab.groupId);
   }
   if (
     info.menuItemId !== CONTEXT_AUTO_SORT_MENU_ID &&
@@ -214,7 +250,7 @@ export async function handleContextMenuClick(api, info, clickedTab, applyScope) 
     ...(ruleId === undefined ? {} : { ruleId }),
   };
 
-  return applyScope(scope);
+  return actions.applyScope(scope);
 }
 
 async function getMenuContext(api, clickedTab) {

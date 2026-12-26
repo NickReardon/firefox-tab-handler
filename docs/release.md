@@ -47,6 +47,9 @@ Use disposable test tabs in a temporary Firefox profile:
 13. Add a **Don't include** hostname to a title rule and confirm a matching tab on that host lands in the next matching group instead.
 14. Mark a rule **Possible match only**. Confirm Apply and context auto-sort leave its matching tabs loose, and that right-clicking one lists the group under **Other possible groups** and moves it there.
 15. Check the toolbar icon on a light and a dark theme.
+16. Save a tab, a multi-tab selection, and a group from the context menu, then a whole window from the popup. Confirm pinned, container, and `about:` tabs stay open and the window does not close.
+17. Restart Firefox with a permanently installed build and confirm saved entries remain. Restore a group and confirm its name, color, and tab order, and that pages load only when selected.
+18. Rename, export, and delete an entry. Confirm the list updates in a second open Saved tabs page.
 
 ## Distribution model
 

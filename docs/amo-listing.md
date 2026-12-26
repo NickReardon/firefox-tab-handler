@@ -20,6 +20,7 @@ organizes loose tabs into Firefox's native tab groups.
 - Merge matching tabs and exact-name groups into an existing destination group.
 - Undo the most recent apply operation.
 - Sort selected tabs directly from the tab context menu.
+- Save tabs, groups, or a whole window to a local list and restore them later.
 - Import and export rule configurations.
 - Export a sanitized tab inventory for building rules.
 - Enable detailed local logging without recording tab titles or URLs.
@@ -39,11 +40,13 @@ Tabs
 
 The extension does not collect or transmit data. It reads tab titles and URLs
 inside Firefox to build previews and apply organization rules. Rules, the
-logging preference, and one undo snapshot are stored locally in Firefox.
+logging preference, one undo snapshot, and the titles and full URLs of tabs the
+user chooses to save are stored locally in Firefox.
 
 Tab inventory export happens only after an explicit user action. Credentials
 are always removed. Query strings and fragments are omitted unless the user
-explicitly enables full URLs.
+explicitly enables full URLs. Saved tabs export also requires a user action and
+contains full URLs, because it is a backup.
 
 ## Reviewer notes
 
@@ -60,6 +63,8 @@ Suggested acceptance flow:
    custom set, then edit, reorder, export, and import rules.
 5. Right-click a tab selection to auto-sort or move matching tabs into a rule
    group. Confirm only selected tabs move, then undo the action.
+6. Right-click a grouped tab and choose Save and close group. Open Saved tabs
+   from the popup and restore it.
 
 ## Assets and links still needed
 
