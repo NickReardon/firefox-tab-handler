@@ -4,6 +4,11 @@ import {
   undoLastOrganization,
 } from "./executor.js";
 import {
+  restoreAutosave,
+  setAutosaveEnabled,
+  startAutosave,
+} from "./autosave.js";
+import {
   createDebugLogger,
   getDebugLogging,
   setDebugLogging,
@@ -56,6 +61,10 @@ export function handleBackgroundMessage(api, message) {
       return renameSavedEntry(api, message.id, message.name);
     case "saved:delete":
       return deleteSavedEntry(api, message.id);
+    case "autosave:restore":
+      return restoreAutosave(api, message.windows);
+    case "autosave:set-enabled":
+      return setAutosaveEnabled(api, message.enabled);
     default:
       return undefined;
   }
@@ -168,6 +177,10 @@ async function undoCurrentPlan(api) {
 browser.runtime.onMessage.addListener((message) =>
   handleBackgroundMessage(browser, message),
 );
+
+if (browser.tabs) {
+  startAutosave(browser);
+}
 
 if (browser.menus) {
   registerContextMenu(browser).catch((error) =>

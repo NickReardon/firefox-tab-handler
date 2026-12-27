@@ -47,6 +47,27 @@ The document lives in `storage.local` under `savedTabs`:
 - An interruption between the two steps can leave a tab both open and saved. It
   never loses one.
 
+## Autosaved windows
+
+`src/autosave.js` keeps copies of all open windows, separate from the saved tabs
+document. They are never synced, because that would put the whole browsing trail
+in git history.
+
+- `autosaveIndex` lists the copies, oldest first. Each copy's windows are stored
+  under `autosave:<id>`, so a change rewrites one copy and not all of them.
+- A session ID in `storage.session` tells sessions apart. Firefox clears it on
+  exit, so a blank window after a crash starts a new session and cannot replace
+  the copies from before it. Copies with no real tabs are not stored.
+- The newest copy is replaced on each change, except when a window closed or the
+  checkpoint before it is 10 minutes old. `pruneIndex` holds the limits.
+- The capture delay runs from the first change, so constant activity cannot
+  postpone it.
+- Restore skips a tab that fails instead of undoing the window, because the copy
+  is kept either way.
+- Known limit: an exit between storing the index and removing old copies leaves
+  an unlisted copy behind. If that ever adds up, remove unlisted `autosave:`
+  keys at startup.
+
 ## Planned sync
 
 Sync will share this document through one file in a private GitHub repository.

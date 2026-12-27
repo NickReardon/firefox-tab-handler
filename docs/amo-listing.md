@@ -21,6 +21,7 @@ organizes loose tabs into Firefox's native tab groups.
 - Undo the most recent apply operation.
 - Sort selected tabs directly from the tab context menu.
 - Save tabs, groups, or a whole window to a local list and restore them later.
+- Autosave open windows locally so they can be reopened after a crash.
 - Import and export rule configurations.
 - Export a sanitized tab inventory for building rules.
 - Enable detailed local logging without recording tab titles or URLs.
@@ -41,7 +42,9 @@ Tabs
 The extension does not collect or transmit data. It reads tab titles and URLs
 inside Firefox to build previews and apply organization rules. Rules, the
 logging preference, one undo snapshot, and the titles and full URLs of tabs the
-user chooses to save are stored locally in Firefox.
+user chooses to save are stored locally in Firefox. Autosave also stores the
+titles and full URLs of all open tabs outside private windows locally. It is on
+by default, and turning it off deletes its copies.
 
 Tab inventory export happens only after an explicit user action. Credentials
 are always removed. Query strings and fragments are omitted unless the user

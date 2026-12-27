@@ -101,6 +101,30 @@ Undo does not reopen saved tabs. Restore the entry instead. Deleting an entry
 cannot be undone. Removing the extension deletes the list, so export it first.
 See [the saved tabs design](docs/saved-tabs.md) for the storage format.
 
+## Autosaved windows
+
+The extension keeps copies of your open windows in case Firefox cannot restore
+them. Try Firefox's own **History > Restore Previous Session** first. To use a
+copy, open **Saved tabs** and look under **Autosaved windows**.
+
+- A copy is made about 5 seconds after tabs change, and only if something
+  differs. Nothing is closed.
+- Each copy holds every tab's URL and title, its window, order, and pinned
+  state, and its group's name and color. It does not hold form data, scroll
+  position, or back history.
+- Up to 10 copies are kept for the current session: the newest, one from before
+  each window closed, and others about 10 minutes apart. All copies from the
+  previous session and the last copy from 4 older ones are kept too.
+- Restore one window or all of them. They open as new windows, and the copy is
+  kept. The first tab in each window loads, and the rest load when selected.
+- Container tabs and pages that are not `http` or `https` are listed with their
+  URLs but not reopened.
+
+Copies stay on this device and are not part of the saved tabs export. They also
+remain after you clear Firefox's history. To delete them, turn off **Autosave
+open windows** on the same page. Private windows are never copied. Removing the
+extension or losing the Firefox profile deletes the copies.
+
 ## Undo
 
 Undo reverts the last action only, whether it came from the popup or the
@@ -133,7 +157,8 @@ not include tab titles or URLs.
 
 The extension runs locally and makes no network requests. It uses `tabs` and
 `tabGroups` to preview and apply organization, `menus` for the tab context menu, and
-`storage` for rules, logging preference, one undo snapshot, and saved tabs. Private browsing is disabled.
+`storage` for rules, logging preference, one undo snapshot, saved tabs, and
+autosaved copies of open windows. Private browsing is disabled.
 
 Tab titles and URLs remain inside Firefox unless the user explicitly downloads
 a tab inventory. Inventory URLs omit credentials, query strings, and fragments
@@ -142,7 +167,8 @@ credentials remain removed.
 
 Saved tabs keep full titles and URLs, including query strings and fragments, in
 Firefox's local extension storage. They leave Firefox only if you export them,
-and that export contains the full URLs.
+and that export contains the full URLs. Autosaved copies hold the same details
+for all open tabs outside private windows. They cannot be exported.
 
 ## License
 

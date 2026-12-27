@@ -22,6 +22,20 @@
         whole window.
       </p>
       <ul id="entries"></ul>
+
+      <section aria-labelledby="autosave-heading">
+        <h2 id="autosave-heading">Autosaved windows</h2>
+        <p>
+          Copies of your open windows, kept on this device in case Firefox cannot
+          restore them. Restoring opens new windows and keeps the copy.
+        </p>
+        <label class="setting">
+          <input id="autosave-enabled" type="checkbox" disabled />
+          Autosave open windows. Turning this off deletes the copies.
+        </label>
+        <p id="autosave-empty" hidden>No copies yet.</p>
+        <ul id="autosaves"></ul>
+      </section>
     </main>
 
     <template id="entry-template">
@@ -38,6 +52,24 @@
           <summary>Show tabs</summary>
           <ul class="entry-tabs"></ul>
         </details>
+      </li>
+    </template>
+    <template id="autosave-template">
+      <li class="saved-entry autosave">
+        <details>
+          <summary class="autosave-summary"></summary>
+          <button class="restore-all" type="button">Restore all windows</button>
+          <ul class="autosave-windows"></ul>
+        </details>
+      </li>
+    </template>
+    <template id="autosave-window-template">
+      <li>
+        <div class="saved-entry-header">
+          <strong class="window-summary"></strong>
+          <button class="restore-window" type="button">Restore window</button>
+        </div>
+        <ul class="entry-tabs"></ul>
       </li>
     </template>
     <script type="module" src="saved.js"></script>
