@@ -72,7 +72,8 @@ context menu. It restores the layout captured before that action, except for
 tabs you moved to another window or group, pinned or unpinned, or closed
 afterward. Those stay where you put them, and the popup reports how many were
 skipped. Undo does not track reordering within a group, so it restores the
-original order there. Tabs opened after the action stay with their group.
+original order there. Tabs opened after the action stay with their group, and
+a group you renamed, recolored, or collapsed afterward keeps those changes.
 
 ## Import and export
 

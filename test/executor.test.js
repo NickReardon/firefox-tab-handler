@@ -120,6 +120,7 @@ test("applies and validates a plan before closing source windows", async () => {
         return groups.get(groupId);
       },
       get: async (groupId) => groups.get(groupId),
+      query: async () => [...groups.values()],
     },
   };
 

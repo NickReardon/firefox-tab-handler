@@ -327,11 +327,9 @@ export async function undoLastOrganization(api) {
       }
 
       const needsMove = live.windowId !== targetWindowId;
-      const needsMetadata = group && (
-        live.title !== group.title ||
-        live.color !== group.color ||
-        live.collapsed !== group.collapsed
-      );
+      const applied = appliedLayout?.groups?.find((candidate) => candidate.id === groupId);
+      const metadata = group ? metadataToRestore(group, live, applied) : {};
+      const needsMetadata = Object.keys(metadata).length > 0;
       const missingMemberIds = [];
 
       for (const expected of restorableTabs.filter((tab) => tab.groupId === groupId)) {
@@ -359,11 +357,7 @@ export async function undoLastOrganization(api) {
           await api.tabGroups.move(groupId, { windowId: targetWindowId, index: -1 });
         }
         if (needsMetadata) {
-          await api.tabGroups.update(groupId, {
-            title: group.title,
-            color: group.color,
-            collapsed: group.collapsed,
-          });
+          await api.tabGroups.update(groupId, metadata);
         }
         for (const tabId of missingMemberIds) {
           const tab = await api.tabs.get(tabId);
@@ -387,7 +381,7 @@ export async function undoLastOrganization(api) {
           originalWindowId: original.id,
           restoredWindowId: targetWindowId,
           moved: needsMove,
-          metadataUpdated: Boolean(needsMetadata),
+          metadataUpdated: needsMetadata,
           restoredMemberIds: missingMemberIds,
         });
       } catch (error) {
@@ -532,16 +526,34 @@ export async function hasUndoSnapshot(api) {
   return Boolean(snapshot);
 }
 
-// Records window, group, and pin state of the snapshot's tabs. Tabs opened
-// later are not tracked, so undo leaves them alone.
+// Records window, group, and pin state of the snapshot's tabs, and the metadata of
+// its groups. Tabs opened later are not tracked, so undo leaves them alone.
 async function captureLayout(api, snapshot) {
   const trackedIds = new Set(snapshot.windows.flatMap((window) => window.tabs.map((tab) => tab.id)));
+  const trackedGroupIds = new Set(
+    snapshot.windows.flatMap((window) => window.groups.map((group) => group.id)),
+  );
 
   return {
+    groups: (await api.tabGroups.query({}))
+      .filter((group) => trackedGroupIds.has(group.id))
+      .map(({ id, title, color, collapsed }) => ({ id, title, color, collapsed })),
     tabs: (await api.tabs.query({}))
       .filter((tab) => trackedIds.has(tab.id))
       .map((tab) => [tab.id, tab.windowId, tab.groupId, Boolean(tab.pinned)]),
   };
+}
+
+// Returns the original group metadata that undo should write back. A field that
+// changed since apply was edited by the user, so it is left alone. Without a
+// recorded state, apply failed partway and every difference is restored.
+function metadataToRestore(original, live, applied) {
+  return Object.fromEntries(
+    ["title", "color", "collapsed"]
+      .filter((field) => live[field] !== original[field])
+      .filter((field) => !applied || live[field] === applied[field])
+      .map((field) => [field, original[field]]),
+  );
 }
 
 // Returns tabs the user changed after apply: moved to another window or group,

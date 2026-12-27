@@ -171,7 +171,9 @@ After apply, the extension records the window, group, and pin state of the
 affected tabs. Undo skips any tab whose window, group, or pin state changed,
 or that was closed, and restores the rest. A source window is recreated only
 if at least one of its tabs is restorable, and the original active tab takes
-focus only if it was restored. Tabs opened after apply are not tracked. If
+focus only if it was restored. A surviving group's title, color, and collapsed
+state are recorded too, and undo keeps any of them the user changed after
+apply. Tabs opened after apply are not tracked. If
 apply failed partway, no layout is recorded and undo restores every tab, as
 recovery.
 

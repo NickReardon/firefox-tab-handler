@@ -71,6 +71,7 @@ test("builds a preview without exposing mutation messages", async () => {
     true,
   );
   assert.deepEqual(stored.undoAppliedLayout, {
+    groups: [],
     tabs: [[10, 1, -1, false]],
   });
   assert.equal(await handleBackgroundMessage(api, { type: "logging:get" }), false);
