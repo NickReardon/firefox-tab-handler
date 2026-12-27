@@ -112,9 +112,12 @@ copy, open **Saved tabs** and look under **Autosaved windows**.
 - Each copy holds every tab's URL and title, its window, order, and pinned
   state, and its group's name and color. It does not hold form data, scroll
   position, or back history.
-- Up to 10 copies are kept for the current session: the newest, one from before
-  each window closed, and others about 10 minutes apart. All copies from the
-  previous session and the last copy from 4 older ones are kept too.
+- For the current session and the one before it, the extension keeps up to 10
+  regular copies, about 10 minutes apart, and up to 10 more taken before a window
+  closed. A session is one run of Firefox.
+- For 9 older sessions, it keeps the last copy and the ones taken before a window
+  closed.
+- Copies use at most about 10 MB in total. Past that, the oldest go first.
 - Restore one window or all of them. They open as new windows, and the copy is
   kept. The first tab in each window loads, and the rest load when selected.
 - Container tabs and pages that are not `http` or `https` are listed with their

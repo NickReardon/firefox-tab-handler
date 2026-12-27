@@ -187,13 +187,57 @@ test("keeps spaced checkpoints and caps them for a long session", async () => {
   assert.equal(copyKeys(api).length, 10);
 });
 
-test("keeps the previous session whole and one copy from older sessions", () => {
-  const index = ["s1", "s2", "s3", "s4", "s5", "s6", "s7"].flatMap((sessionId) =>
-    [1, 2].map((number) => ({ id: `${sessionId}-${number}`, sessionId })));
-
-  assert.deepEqual(pruneIndex(index, "s7").map(({ id }) => id), [
-    "s2-2", "s3-2", "s4-2", "s5-2", "s6-1", "s6-2", "s7-1", "s7-2",
+test("keeps pre-close copies when later checkpoints fill the session", async () => {
+  const { api, state } = fakeBrowser([
+    { id: 1, tabs: [tab(1)] },
+    { id: 2, tabs: [tab(2)] },
   ]);
+  await captureAutosave(api, 0);
+  state.windows.pop();
+
+  for (let minute = 1; minute <= 200; minute += 1) {
+    state.windows[0].tabs = [tab(minute + 10)];
+    await captureAutosave(api, minute * MINUTE);
+  }
+
+  const copies = await getAutosaves(api);
+  assert.equal(copies.length, 11);
+  assert.equal(copies.at(-1).capturedAt, 0);
+  assert.equal(copies.at(-1).windows.length, 2);
+});
+
+function indexItem(id, sessionId, overrides = {}) {
+  return { id, sessionId, bytes: 100, ...overrides };
+}
+
+test("thins older sessions to their final and pre-close copies", () => {
+  const index = Array.from({ length: 13 }, (_, number) => `s${number}`).flatMap((sessionId) => [
+    indexItem(`${sessionId}-closed`, sessionId, { beforeClose: true }),
+    indexItem(`${sessionId}-old`, sessionId),
+    indexItem(`${sessionId}-final`, sessionId),
+  ]);
+
+  const kept = pruneIndex(index, "s12").map(({ id }) => id);
+
+  assert.ok(!kept.some((id) => id.startsWith("s0-") || id.startsWith("s1-")));
+  assert.deepEqual(kept.filter((id) => id.startsWith("s2-")), ["s2-closed", "s2-final"]);
+  assert.deepEqual(kept.slice(-6), index.slice(-6).map(({ id }) => id));
+  assert.equal(kept.length, 9 * 2 + 3 + 3);
+});
+
+test("drops the oldest copies past the size limit, never the newest", () => {
+  const megabytes = (count) => ({ bytes: count * 1024 * 1024 });
+  const index = [
+    indexItem("a", "s1", megabytes(1)),
+    indexItem("b", "s2", megabytes(6)),
+    indexItem("c", "s3", megabytes(4)),
+  ];
+
+  assert.deepEqual(pruneIndex(index, "s3").map(({ id }) => id), ["b", "c"]);
+  assert.deepEqual(
+    pruneIndex([index[0], indexItem("huge", "s3", megabytes(11))], "s3").map(({ id }) => id),
+    ["huge"],
+  );
 });
 
 test("restores pins, groups, and order into a new window", async () => {

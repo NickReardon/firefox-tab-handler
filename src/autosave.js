@@ -9,8 +9,9 @@ const ENABLED_KEY = "autosaveEnabled";
 const SESSION_KEY = "autosaveSession";
 const CAPTURE_DELAY_MS = 5_000;
 const CHECKPOINT_INTERVAL_MS = 10 * 60_000;
-const COPIES_PER_SESSION = 10;
-const OLDER_SESSIONS = 4;
+const COPIES_PER_KIND = 10;
+const EARLIER_SESSIONS = 10;
+const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 
 // Copies outlive a crash because each one is written to storage.local. They are
 // a private backup: unlike the saved tabs document, they are never synced.
@@ -79,7 +80,10 @@ export function captureAutosave(api, now = Date.now()) {
       if (JSON.stringify(latestWindows) === JSON.stringify(windows)) {
         return;
       }
-      if (!shouldKeep(latest, session.at(-2), latestWindows, windows)) {
+      if (windowClosedSince(latestWindows, windows)) {
+        previousCopies = index.map((item) =>
+          item === latest ? { ...item, beforeClose: true } : item);
+      } else if (!isCheckpoint(latest, session.at(-2))) {
         previousCopies = index.filter((item) => item !== latest);
       }
     }
@@ -88,6 +92,7 @@ export function captureAutosave(api, now = Date.now()) {
       id: crypto.randomUUID(),
       sessionId,
       capturedAt: now,
+      bytes: new TextEncoder().encode(JSON.stringify(windows)).length,
     };
     const kept = pruneIndex([...previousCopies, current], sessionId);
     const keptIds = new Set(kept.map(({ id }) => id));
@@ -104,34 +109,46 @@ export function captureAutosave(api, now = Date.now()) {
   });
 }
 
-// The newest copy is normally replaced. It is kept as a checkpoint when a
-// window closed since, or when the checkpoint before it is old enough.
-function shouldKeep(latest, previous, latestWindows, windows) {
+// The newest copy is normally replaced. It is kept when a window closed since,
+// or as a checkpoint when the copy before it is old enough.
+function windowClosedSince(latestWindows, windows) {
   const openIds = new Set(windows.map(({ id }) => id));
-
-  return !previous ||
-    latest.capturedAt - previous.capturedAt >= CHECKPOINT_INTERVAL_MS ||
-    latestWindows.some(({ id }) => !openIds.has(id));
+  return latestWindows.some(({ id }) => !openIds.has(id));
 }
 
-// Keeps recent copies from this session and all of those from the one before
-// it, plus the final copy from a few older sessions. The index is oldest first.
-export function pruneIndex(index, currentSessionId) {
-  const sessionIds = [...new Set(index.map(({ sessionId }) => sessionId))]
-    .filter((id) => id !== currentSessionId)
-    .reverse();
-  const [previousId, ...olderIds] = sessionIds;
-  const finalIds = new Set(olderIds.slice(0, OLDER_SESSIONS).map((sessionId) =>
-    index.findLast((item) => item.sessionId === sessionId).id));
-  const recentIds = new Set(
-    index
-      .filter(({ sessionId }) => sessionId === currentSessionId)
-      .slice(-COPIES_PER_SESSION)
-      .map(({ id }) => id),
-  );
+function isCheckpoint(latest, previous) {
+  return !previous || latest.capturedAt - previous.capturedAt >= CHECKPOINT_INTERVAL_MS;
+}
 
-  return index.filter(({ id, sessionId }) =>
-    recentIds.has(id) || sessionId === previousId || finalIds.has(id));
+// The index is oldest first. This session and the one before it keep their
+// recent checkpoints and the copies from before a window closed. Older sessions
+// keep only the latter and their final copy. Past the size limit, the oldest
+// copies go first, but the newest always stays.
+export function pruneIndex(index, currentSessionId) {
+  const earlierIds = [...new Set(index.map(({ sessionId }) => sessionId))]
+    .filter((id) => id !== currentSessionId)
+    .slice(-EARLIER_SESSIONS);
+  const previousId = earlierIds.at(-1);
+  const kept = new Set();
+
+  for (const sessionId of [...earlierIds, currentSessionId]) {
+    const session = index.filter((item) => item.sessionId === sessionId);
+    const beforeClose = session.filter((item) => item.beforeClose);
+    const others = session.filter((item) => !item.beforeClose);
+    const isRecent = sessionId === currentSessionId || sessionId === previousId;
+
+    beforeClose.slice(-COPIES_PER_KIND).forEach((item) => kept.add(item));
+    others.slice(isRecent ? -COPIES_PER_KIND : -1).forEach((item) => kept.add(item));
+  }
+
+  const newestFirst = index.filter((item) => kept.has(item)).reverse();
+  let totalBytes = 0;
+  const overLimit = newestFirst.findIndex((item, position) => {
+    totalBytes += item.bytes;
+    return position > 0 && totalBytes > MAX_TOTAL_BYTES;
+  });
+
+  return (overLimit === -1 ? newestFirst : newestFirst.slice(0, overLimit)).reverse();
 }
 
 function describeWindows(snapshot, extensionUrl) {
