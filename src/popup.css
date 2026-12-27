@@ -341,7 +341,9 @@ body.saved {
   margin: 0;
 }
 
-#entries {
+#entries,
+#autosaves,
+.autosave-windows {
   padding: 0;
   list-style: none;
 }
@@ -370,4 +372,13 @@ body.saved {
 
 .saved-entry summary {
   cursor: pointer;
+}
+
+.autosave details {
+  margin-top: 0;
+}
+
+.autosave .restore-all,
+.autosave-windows > li {
+  margin-top: 0.75rem;
 }

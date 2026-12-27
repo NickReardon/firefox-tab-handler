@@ -1,4 +1,5 @@
 import { createDebugLogger } from "./logger.js";
+import { createQueue } from "./queue.js";
 
 const NO_GROUP = -1;
 const DEFAULT_CONTAINER = "firefox-default";
@@ -7,16 +8,10 @@ const DEVICE_ID_KEY = "savedTabsDeviceId";
 
 export const SAVED_TABS_KEY = "savedTabs";
 
-let pendingOperation = Promise.resolve();
-
 // Saves, restores, renames, and deletes all rewrite one stored document, so
 // they run one at a time. Only the background script may call the functions
 // that write, because each extension page has its own copy of this queue.
-function runExclusive(operation) {
-  const result = pendingOperation.then(operation);
-  pendingOperation = result.catch(() => {});
-  return result;
-}
+const runExclusive = createQueue();
 
 // See docs/saved-tabs.md for the format and the sync rules it is built for.
 export async function getSavedTabs(api) {
@@ -49,14 +44,22 @@ export function saveWindow(api, windowId) {
   ]);
 }
 
+// Firefox does not let extensions open file: and most about: pages.
+export function isWebUrl(url) {
+  return /^https?:/i.test(url ?? "");
+}
+
+export function isDefaultContainer(tab) {
+  return (tab.cookieStoreId ?? DEFAULT_CONTAINER) === DEFAULT_CONTAINER;
+}
+
 // Pinned tabs stay put, as they do when sorting. Hidden tabs belong to another
-// extension. Container tabs need the cookies permission to reopen, and Firefox
-// does not let extensions reopen file: and most about: pages.
+// extension. Container tabs need the cookies permission to reopen.
 export function canSaveTab(tab) {
   return !tab.pinned &&
     !tab.hidden &&
-    (tab.cookieStoreId ?? DEFAULT_CONTAINER) === DEFAULT_CONTAINER &&
-    /^https?:/i.test(tab.url ?? "");
+    isDefaultContainer(tab) &&
+    isWebUrl(tab.url);
 }
 
 function saveTabs(api, windowId, isIncluded, splitIntoEntries) {

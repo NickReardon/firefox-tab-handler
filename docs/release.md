@@ -50,6 +50,8 @@ Use disposable test tabs in a temporary Firefox profile:
 16. Save a tab, a multi-tab selection, and a group from the context menu, then a whole window from the popup. Confirm pinned, container, and `about:` tabs stay open and the window does not close.
 17. Restart Firefox with a permanently installed build and confirm saved entries remain. Restore a group and confirm its name, color, and tab order, and that pages load only when selected.
 18. Rename, export, and delete an entry. Confirm the list updates in a second open Saved tabs page.
+19. Open two windows with pinned and grouped tabs, wait 10 seconds, then end the Firefox process from the task manager. Reopen Firefox without restoring the session and restore both windows from **Autosaved windows**.
+20. Turn off autosave, confirm the prompt, and check that the copies are gone and none return.
 
 ## Distribution model
 

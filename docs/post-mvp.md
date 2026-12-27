@@ -15,7 +15,8 @@ Deferred work is tracked in [GitHub issues](https://github.com/NickReardon/firef
 ## Saved tabs
 
 Saving, restoring, renaming, deleting, and exporting tabs locally is
-implemented. Sync between profiles is next. See [saved-tabs.md](saved-tabs.md).
+implemented, as are autosaved copies of open windows. Sync between profiles is
+next. See [saved-tabs.md](saved-tabs.md).
 
 ## Gate for LLM integration
 
