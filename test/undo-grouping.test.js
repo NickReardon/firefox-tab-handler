@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { undoLastOrganization } from "../src/executor.js";
+import { applyOrganization, undoLastOrganization } from "../src/executor.js";
+import { planOrganization } from "../src/planner.js";
 
 const NO_GROUP = -1;
 
-// Models tab order, which the group behavior depends on: a tab moved between two
-// members of a group joins it, and a window closes when its last tab leaves.
+// Models the Firefox behavior that apply and undo depend on, as seen in 140 and 162:
+// a tab moved beside a group member joins that group, a pinned tab can only leave a
+// group once unpinned, a group expands when it changes window, and a window closes
+// when its last tab leaves.
 function orderedBrowser(snapshot, liveWindows) {
   const windows = new Map(Object.entries(liveWindows).map(([id, tabs]) => [Number(id), tabs]));
   const groups = new Map(
-    snapshot.windows.flatMap((window) => window.groups).map((group) => [group.id, group]),
+    snapshot.windows.flatMap((window) => window.groups).map((group) => [group.id, { ...group }]),
   );
+  const stored = { undoSnapshot: snapshot };
   let nextId = 100;
 
   const locate = (id) => {
@@ -43,7 +47,8 @@ function orderedBrowser(snapshot, liveWindows) {
   const api = {
     storage: {
       local: {
-        get: async () => ({ undoSnapshot: snapshot }),
+        get: async () => stored,
+        set: async (values) => { Object.assign(stored, values); },
         remove: async () => {},
       },
     },
@@ -52,8 +57,9 @@ function orderedBrowser(snapshot, liveWindows) {
         if (!windows.has(id)) {
           throw new Error("missing");
         }
-        return { id };
+        return { id, type: "normal", incognito: false };
       },
+      remove: async (id) => { windows.delete(id); },
       create: async () => {
         const id = nextId++;
         windows.set(id, [{ id: nextId++, groupId: NO_GROUP }]);
@@ -80,46 +86,71 @@ function orderedBrowser(snapshot, liveWindows) {
         const at = index === -1 ? target.length : Math.min(index, target.length);
         const before = target[at - 1]?.groupId ?? NO_GROUP;
         const after = target[at]?.groupId ?? NO_GROUP;
-        target.splice(at, 0, { ...tab, groupId: before === after ? before : NO_GROUP });
+        target.splice(at, 0, { ...tab, groupId: before === NO_GROUP ? after : before });
+      },
+      create: async ({ windowId }) => {
+        const tab = { id: nextId++, groupId: NO_GROUP };
+        windows.get(windowId).push(tab);
+        return { ...tab, windowId };
       },
       ungroup: async (id) => {
         const { tabs, index } = locate(id);
+
+        if (tabs[index].pinned) {
+          return;
+        }
+
         const [tab] = tabs.splice(index, 1);
         const last = tabs.findLastIndex((other) => other.groupId === tab.groupId);
         tabs.splice(last === -1 ? index : last + 1, 0, { ...tab, groupId: NO_GROUP });
       },
-      group: async ({ tabIds, groupId }) => {
-        const target = windows.get(groupWindowId(groupId));
+      group: async ({ tabIds, groupId: existingId, createProperties }) => {
+        const groupId = existingId ?? nextId++;
+        const target = windows.get(createProperties?.windowId ?? groupWindowId(groupId));
+
+        if (!groups.has(groupId)) {
+          groups.set(groupId, { id: groupId, title: "", color: "grey", collapsed: false });
+        }
 
         for (const id of tabIds) {
           const tab = take(id);
           const last = target.findLastIndex((other) => other.groupId === groupId);
-          target.splice(last + 1, 0, { ...tab, groupId });
+          target.splice(last === -1 ? target.length : last + 1, 0, { ...tab, groupId });
         }
         return groupId;
       },
-      update: async () => {},
+      update: async (id, { active, ...changes }) => {
+        const { windowId, tabs, index } = locate(id);
+
+        if (active) {
+          windows.set(windowId, tabs.map((tab) => ({ ...tab, active: tab.id === id })));
+          return;
+        }
+        tabs[index] = { ...tabs[index], ...changes };
+      },
       remove: async (id) => { take(id); },
     },
     tabGroups: {
       query: async () => [...groups.values()]
         .map((group) => ({ ...group, windowId: groupWindowId(group.id) }))
         .filter((group) => group.windowId !== undefined),
+      get: async (id) => ({ ...groups.get(id), windowId: groupWindowId(id) }),
       move: async (id, { windowId }) => {
         const members = windows.get(groupWindowId(id)).filter((tab) => tab.groupId === id);
 
         for (const tab of members) {
           windows.get(windowId).push(take(tab.id));
         }
+        groups.get(id).collapsed = false;
       },
-      update: async () => {},
+      update: async (id, changes) => { Object.assign(groups.get(id), changes); },
     },
   };
   const layout = () => [...windows.values()].map(
     (tabs) => tabs.map((tab) => [tab.id, tab.groupId]),
   );
 
-  return { api, layout };
+  return { api, groups, layout };
 }
 
 function snapshotOf(windows, groupIds) {
@@ -239,4 +270,57 @@ test("undo restores all group metadata after an interrupted apply", async () => 
   await undoLastOrganization(api);
 
   assert.deepEqual(updates, [[50, { color: "blue", collapsed: false }]]);
+});
+
+// Applies a plan without rules to tabs given as [id, groupId, pinned].
+async function applyTo(windows, { groupIds, collapsedIds = [], activeTabId }) {
+  const snapshot = snapshotOf(windows, groupIds);
+
+  for (const window of snapshot.windows) {
+    for (const [index, tab] of window.tabs.entries()) {
+      tab.pinned = Boolean(windows[window.id][index][2]);
+      tab.active = tab.id === activeTabId;
+    }
+    for (const group of window.groups) {
+      group.collapsed = collapsedIds.includes(group.id);
+    }
+  }
+
+  const live = Object.fromEntries(
+    snapshot.windows.map((window) => [window.id, window.tabs.map((tab) => ({ ...tab }))]),
+  );
+  const browser = orderedBrowser(snapshot, live);
+
+  await applyOrganization(browser.api, snapshot, planOrganization(snapshot));
+  return browser;
+}
+
+test("apply keeps a loose tab out of the group it is placed after", async () => {
+  const { layout } = await applyTo(
+    { 1: [[1, NO_GROUP], [2, 50], [3, 50]] },
+    { groupIds: [50], activeTabId: 1 },
+  );
+
+  assert.deepEqual(layout(), [[[2, 50], [3, 50], [1, NO_GROUP]]]);
+});
+
+test("apply keeps a pinned tab out of a group and pinned", async () => {
+  const { api, layout } = await applyTo(
+    { 1: [[1, 50], [2, 50]], 2: [[3, NO_GROUP, true]] },
+    { groupIds: [50], activeTabId: 1 },
+  );
+
+  const tab = await api.tabs.get(3);
+  assert.equal(tab.groupId, NO_GROUP);
+  assert.equal(tab.pinned, true);
+  assert.equal(layout().length, 1);
+});
+
+test("apply collapses a group again after moving it to another window", async () => {
+  const { groups } = await applyTo(
+    { 1: [[1, NO_GROUP]], 2: [[2, 50], [3, 50]] },
+    { groupIds: [50], collapsedIds: [50], activeTabId: 1 },
+  );
+
+  assert.equal(groups.get(50).collapsed, true);
 });
