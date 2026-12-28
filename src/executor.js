@@ -60,6 +60,7 @@ export async function applyOrganization(api, snapshot, plan) {
       windowId: plan.destinationWindowId,
       index: move.destinationIndex,
     });
+    await leaveJoinedGroup(api, move.tabId);
     log("apply:tab-moved", {
       tabId: move.tabId,
       sourceWindowId: move.sourceWindowId,
@@ -123,6 +124,7 @@ export async function applyOrganization(api, snapshot, plan) {
       windowId: plan.destinationWindowId,
       index: -1,
     });
+    await leaveJoinedGroup(api, move.tabId);
     log("apply:loose-tab-placed", {
       tabId: move.tabId,
       sourceWindowId: move.sourceWindowId,
@@ -134,6 +136,7 @@ export async function applyOrganization(api, snapshot, plan) {
     await api.tabs.update(plan.activeTabId, { active: true });
     log("apply:active-tab-restored", { tabId: plan.activeTabId });
   }
+  await recollapseMovedGroups(api, plan);
   await validateApplied(api, snapshot, plan, affectedGroups, anchors);
   log("apply:validation-complete");
 
@@ -222,6 +225,27 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
         restoredWindowId: created.id,
         anchorTabId: created.tabs[0].id,
       });
+    }
+  }
+
+  // Apply can merge tabs from several windows into a surviving group. Take them out
+  // first, or moving that group back would carry them along and could empty, and so
+  // close, the window they belong in.
+  const originalGroupIds = new Map(
+    snapshot.windows.flatMap((window) => window.tabs.map((tab) => [tab.id, tab.groupId])),
+  );
+
+  for (const live of await api.tabs.query({})) {
+    if (
+      originalGroupIds.has(live.id) &&
+      live.groupId !== NO_GROUP &&
+      live.groupId !== originalGroupIds.get(live.id)
+    ) {
+      try {
+        await api.tabs.ungroup(live.id);
+      } catch (error) {
+        warnings.push(`Tab ${live.id} could not be ungrouped: ${error.message}`);
+      }
     }
   }
 
@@ -413,6 +437,10 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
         const targetTabs = await api.tabs.query({ windowId: targetWindowId });
         const index = Math.min(desiredIndex, targetTabs.length);
         await api.tabs.move(expected.id, { windowId: targetWindowId, index });
+
+        // Ceiling: ungrouping leaves the tab beside that group, so its position can
+        // differ from the snapshot. Upgrade path: restore group order before tabs.
+        await leaveJoinedGroup(api, expected.id);
         await removeAnchor(targetWindowId);
         restoredTabs += 1;
         log("undo:tab-restored", {
@@ -504,6 +532,46 @@ async function captureLayout(api, snapshot) {
       .sort((a, b) => a - b),
     tabs: liveTabs.map((tab) => [tab.id, tab.windowId, tab.groupId, Boolean(tab.pinned)]),
   };
+}
+
+// Firefox can add a tab to a group when tabs.move places it beside a member, not
+// only between two members. Pinned tabs can join a group this way too.
+async function leaveJoinedGroup(api, tabId) {
+  const tab = await api.tabs.get(tabId);
+
+  if (tab.groupId === NO_GROUP) {
+    return;
+  }
+  if (!tab.pinned) {
+    await api.tabs.ungroup(tabId);
+    return;
+  }
+  // Firefox 140 does not ungroup a pinned tab, so unpin it first.
+  await api.tabs.update(tabId, { pinned: false });
+  await api.tabs.ungroup(tabId);
+  await api.tabs.update(tabId, { pinned: true });
+}
+
+// Firefox expands a collapsed group when it moves to another window. The group that
+// holds the active tab stays expanded, because collapsing it can hide or switch that tab.
+async function recollapseMovedGroups(api, plan) {
+  const collapsedIds = new Set(
+    plan.preservedGroups.filter((group) => group.collapsed).map((group) => group.id),
+  );
+
+  if (!collapsedIds.size) {
+    return;
+  }
+
+  const activeGroupId = plan.activeTabId === null
+    ? NO_GROUP
+    : (await api.tabs.get(plan.activeTabId)).groupId;
+
+  for (const live of await api.tabGroups.query({})) {
+    if (collapsedIds.has(live.id) && !live.collapsed && live.id !== activeGroupId) {
+      await api.tabGroups.update(live.id, { collapsed: true });
+    }
+  }
 }
 
 function movedSourceWindowIds(plan) {
@@ -630,13 +698,14 @@ async function validateApplied(api, snapshot, plan, affectedGroups, anchors) {
     if (mergedGroupIds.has(group.id)) {
       continue;
     }
+    // Collapsed state is not checked: Firefox can expand a group on its own, and
+    // that must not fail an apply that placed every tab correctly.
     const live = await api.tabGroups.get(group.id);
 
     if (
       live.windowId !== plan.destinationWindowId ||
       live.title !== group.title ||
-      live.color !== group.color ||
-      live.collapsed !== group.collapsed
+      live.color !== group.color
     ) {
       throw new Error(`Preserved group ${group.id} failed validation.`);
     }
