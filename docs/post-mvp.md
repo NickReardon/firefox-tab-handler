@@ -12,6 +12,11 @@ Deferred work is tracked in [GitHub issues](https://github.com/NickReardon/firef
 - [#16](https://github.com/NickReardon/firefox-tab-handler/issues/16) LLM-assisted rule generation or revision.
 - [#17](https://github.com/NickReardon/firefox-tab-handler/issues/17) User-provided LLM API that sorts tabs directly.
 
+## Saved tabs
+
+Saving, restoring, renaming, deleting, and exporting tabs locally is
+implemented. Sync between profiles is next. See [saved-tabs.md](saved-tabs.md).
+
 ## Gate for LLM integration
 
 Do not add an LLM API until the deterministic organizer is trusted in daily use. Any future LLM sorting path needs an explicit preview, user approval before tab mutation, and a clear data-transmission disclosure.

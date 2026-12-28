@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Saved tabs</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body class="saved">
+    <main>
+      <header class="saved-header">
+        <h1>Saved tabs</h1>
+        <button id="export-saved" type="button" disabled>Export saved tabs</button>
+      </header>
+      <p>
+        Restoring opens the tabs in this window and removes them from this list.
+        Each page loads when you first select its tab.
+      </p>
+      <p id="status" role="status"></p>
+      <p id="empty" hidden>
+        Nothing saved yet. Right-click a tab, or use the toolbar popup to save a
+        whole window.
+      </p>
+      <ul id="entries"></ul>
+    </main>
+
+    <template id="entry-template">
+      <li class="saved-entry">
+        <div class="saved-entry-header">
+          <input class="entry-name" type="text" aria-label="Name" />
+          <small class="entry-summary"></small>
+          <div class="actions">
+            <button class="restore-entry" type="button">Restore</button>
+            <button class="delete-entry danger" type="button">Delete</button>
+          </div>
+        </div>
+        <details>
+          <summary>Show tabs</summary>
+          <ul class="entry-tabs"></ul>
+        </details>
+      </li>
+    </template>
+    <script type="module" src="saved.js"></script>
+  </body>
+</html>

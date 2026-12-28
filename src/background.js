@@ -17,6 +17,14 @@ import {
 import { planOrganization } from "./planner.js";
 import { buildTabInventory } from "./portable.js";
 import { getRules } from "./rules.js";
+import {
+  deleteSavedEntry,
+  renameSavedEntry,
+  restoreSavedEntry,
+  saveGroup,
+  saveSelectedTabs,
+  saveWindow,
+} from "./saved-tabs.js";
 import { snapshotBrowser } from "./snapshot.js";
 
 export function handleBackgroundMessage(api, message) {
@@ -40,6 +48,14 @@ export function handleBackgroundMessage(api, message) {
           windowIds: message.windowIds,
         }),
       );
+    case "saved:save-window":
+      return saveWindow(api, message.windowId);
+    case "saved:restore":
+      return restoreSavedEntry(api, message.id, message.windowId);
+    case "saved:rename":
+      return renameSavedEntry(api, message.id, message.name);
+    case "saved:delete":
+      return deleteSavedEntry(api, message.id);
     default:
       return undefined;
   }
@@ -162,7 +178,12 @@ if (browser.menus) {
       browser,
       info,
       tab,
-      (scope) => applyContextScope(browser, scope),
+      {
+        applyScope: (scope) => applyContextScope(browser, scope),
+        saveGroup: (windowId, groupId) => saveGroup(browser, windowId, groupId),
+        saveSelectedTabs: (windowId, tabIds) =>
+          saveSelectedTabs(browser, windowId, tabIds),
+      },
     ).catch((error) => console.error("Could not run tab context action.", error));
   });
   browser.menus.onShown.addListener((_info, tab) => {

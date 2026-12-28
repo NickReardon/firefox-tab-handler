@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { itemLabel, summarizePlan } from "../src/popup.js";
+import { itemLabel, saveSummary, summarizePlan } from "../src/popup.js";
 
 test("labels preview items as moves or keeps with useful tab state", () => {
   assert.equal(
@@ -57,4 +57,15 @@ test("summarizes each preview category without exposing its details", () => {
     ruleGroups: 0,
     warnings: 0,
   });
+});
+
+test("reports how many tabs were saved and how many stayed open", () => {
+  assert.equal(
+    saveSummary({ savedTabs: 1, savedEntries: 1, leftOpen: 0 }),
+    "Saved 1 tab in 1 entry.",
+  );
+  assert.equal(
+    saveSummary({ savedTabs: 5, savedEntries: 2, leftOpen: 3 }),
+    "Saved 5 tabs in 2 entries. 3 tabs were left open.",
+  );
 });

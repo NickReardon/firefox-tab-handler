@@ -237,6 +237,10 @@ body.options main {
   margin-bottom: 0.5rem;
 }
 
+.rule label.setting {
+  display: block;
+}
+
 .rule textarea {
   min-height: 3rem;
   resize: vertical;
@@ -305,4 +309,65 @@ body.options main {
 
 #default-group-list small {
   opacity: 0.7;
+}
+
+.saved-actions {
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  padding-top: 0.75rem;
+}
+
+#save-result {
+  margin-bottom: 0;
+}
+
+body.saved {
+  max-width: 60rem;
+  margin-inline: auto;
+}
+
+.saved-header,
+.saved-entry-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.saved-header {
+  justify-content: space-between;
+}
+
+.saved-header h1 {
+  margin: 0;
+}
+
+#entries {
+  padding: 0;
+  list-style: none;
+}
+
+.saved-entry {
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-left-width: 0.5rem;
+  border-radius: 0.25rem;
+  padding: 0.75rem;
+}
+
+.saved-entry .entry-name {
+  flex: 1;
+  min-width: 12rem;
+  font-weight: 600;
+}
+
+.saved-entry .entry-summary {
+  opacity: 0.75;
+}
+
+.saved-entry details {
+  margin-top: 0.5rem;
+}
+
+.saved-entry summary {
+  cursor: pointer;
 }
