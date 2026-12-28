@@ -257,6 +257,7 @@ export async function undoLastOrganization(api) {
     ...snapshot.windows.filter((window) => window.id !== snapshot.focusedWindowId),
     ...snapshot.windows.filter((window) => window.id === snapshot.focusedWindowId),
   ];
+  const collapsedGroupIds = new Set();
   let restoredGroups = 0;
   let unchangedGroups = 0;
 
@@ -313,6 +314,9 @@ export async function undoLastOrganization(api) {
               color: group.color,
               collapsed: group.collapsed,
             });
+            if (group.collapsed) {
+              collapsedGroupIds.add(restoredGroupId);
+            }
           }
           await removeAnchor(targetWindowId);
           restoredGroups += 1;
@@ -333,6 +337,9 @@ export async function undoLastOrganization(api) {
       const applied = appliedLayout?.groups?.find((candidate) => candidate.id === groupId);
       const metadata = group ? metadataToRestore(group, live, applied) : {};
       const needsMetadata = Object.keys(metadata).length > 0;
+      if (metadata.collapsed ?? live.collapsed) {
+        collapsedGroupIds.add(groupId);
+      }
       const missingMemberIds = [];
 
       for (const expected of restorableTabs.filter((tab) => tab.groupId === groupId)) {
@@ -471,6 +478,18 @@ export async function undoLastOrganization(api) {
         await api.tabs.update(activeTab.id, { active: true });
       } catch {
         warnings.push(`Active tab ${activeTab.id} could not be restored.`);
+      }
+    }
+  }
+
+  // Moving a group to another window or activating a tab in it expands it, so groups
+  // are collapsed again once every tab is in place.
+  for (const live of await api.tabGroups.query({})) {
+    if (collapsedGroupIds.has(live.id) && !live.collapsed) {
+      try {
+        await api.tabGroups.update(live.id, { collapsed: true });
+      } catch (error) {
+        warnings.push(`Group ${live.id} could not be collapsed: ${error.message}`);
       }
     }
   }

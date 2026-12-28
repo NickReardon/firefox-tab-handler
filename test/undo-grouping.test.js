@@ -324,3 +324,28 @@ test("apply collapses a group again after moving it to another window", async ()
 
   assert.equal(groups.get(50).collapsed, true);
 });
+
+test("undo collapses a group again after moving it back to its window", async () => {
+  const { api, groups, layout } = await applyTo(
+    { 1: [[1, NO_GROUP]], 2: [[2, 50], [3, 50]] },
+    { groupIds: [50], collapsedIds: [50], activeTabId: 1 },
+  );
+
+  await undoLastOrganization(api);
+
+  assert.equal(layout().length, 2);
+  assert.equal(groups.get(50).collapsed, true);
+});
+
+test("undo keeps a collapse made after apply when it moves the group back", async () => {
+  const { api, groups, layout } = await applyTo(
+    { 1: [[1, NO_GROUP]], 2: [[2, 50], [3, 50]] },
+    { groupIds: [50], activeTabId: 1 },
+  );
+  await api.tabGroups.update(50, { collapsed: true });
+
+  await undoLastOrganization(api);
+
+  assert.equal(layout().length, 2);
+  assert.equal(groups.get(50).collapsed, true);
+});
