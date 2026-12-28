@@ -201,6 +201,77 @@ test("undo keeps a loose tab out of a group it lands inside", async () => {
   assert.deepEqual(layout(), [[[9, NO_GROUP], [1, 50], [2, 50], [3, NO_GROUP]]]);
 });
 
+test("undo leaves a tab in the group the user moved it to after apply", async () => {
+  const { api, layout } = orderedBrowser(
+    snapshotOf({ 1: [[1, 50], [2, NO_GROUP], [3, NO_GROUP]] }, [50]),
+    { 1: [{ id: 1, groupId: 50 }, { id: 2, groupId: 50 }, { id: 3, groupId: NO_GROUP }] },
+  );
+  const getStored = api.storage.local.get;
+  api.storage.local.get = async (keys) => ({
+    ...await getStored(keys),
+    undoAppliedLayout: {
+      tabs: [[1, 1, 50, false], [2, 1, NO_GROUP, false], [3, 1, NO_GROUP, false]],
+    },
+  });
+
+  const result = await undoLastOrganization(api);
+
+  assert.equal(result.skippedTabs, 1);
+  assert.deepEqual(layout(), [[[1, 50], [2, 50], [3, NO_GROUP]]]);
+});
+
+// Group 50 was "A", blue, and expanded before apply.
+function groupMetadataBrowser({ live, applied }) {
+  const snapshot = snapshotOf({ 1: [[1, 50]] }, [50]);
+  const { api } = orderedBrowser(snapshot, { 1: [{ id: 1, groupId: 50 }] });
+  const updates = [];
+
+  api.storage.local.get = async () => ({
+    undoSnapshot: snapshot,
+    undoAppliedLayout: applied && {
+      groups: [{ id: 50, ...applied }],
+      tabs: [[1, 1, 50, false]],
+    },
+  });
+  api.tabGroups.query = async () => [{ id: 50, windowId: 1, ...live }];
+  api.tabGroups.update = async (id, changes) => { updates.push([id, changes]); };
+  return { api, updates };
+}
+
+test("undo keeps a group's title, color, and collapsed state the user changed", async () => {
+  const { api, updates } = groupMetadataBrowser({
+    applied: { title: "A", color: "blue", collapsed: false },
+    live: { title: "Renamed", color: "red", collapsed: true },
+  });
+
+  const result = await undoLastOrganization(api);
+
+  assert.deepEqual(updates, []);
+  assert.equal(result.unchangedGroups, 1);
+});
+
+test("undo restores only the group fields that apply changed", async () => {
+  const { api, updates } = groupMetadataBrowser({
+    applied: { title: "A", color: "blue", collapsed: true },
+    live: { title: "Renamed", color: "blue", collapsed: true },
+  });
+
+  await undoLastOrganization(api);
+
+  assert.deepEqual(updates, [[50, { collapsed: false }]]);
+});
+
+test("undo restores all group metadata after an interrupted apply", async () => {
+  const { api, updates } = groupMetadataBrowser({
+    applied: null,
+    live: { title: "A", color: "red", collapsed: true },
+  });
+
+  await undoLastOrganization(api);
+
+  assert.deepEqual(updates, [[50, { color: "blue", collapsed: false }]]);
+});
+
 // Applies a plan without rules to tabs given as [id, groupId, pinned].
 async function applyTo(windows, { groupIds, collapsedIds = [], activeTabId }) {
   const snapshot = snapshotOf(windows, groupIds);
@@ -251,5 +322,30 @@ test("apply collapses a group again after moving it to another window", async ()
     { groupIds: [50], collapsedIds: [50], activeTabId: 1 },
   );
 
+  assert.equal(groups.get(50).collapsed, true);
+});
+
+test("undo collapses a group again after moving it back to its window", async () => {
+  const { api, groups, layout } = await applyTo(
+    { 1: [[1, NO_GROUP]], 2: [[2, 50], [3, 50]] },
+    { groupIds: [50], collapsedIds: [50], activeTabId: 1 },
+  );
+
+  await undoLastOrganization(api);
+
+  assert.equal(layout().length, 2);
+  assert.equal(groups.get(50).collapsed, true);
+});
+
+test("undo keeps a collapse made after apply when it moves the group back", async () => {
+  const { api, groups, layout } = await applyTo(
+    { 1: [[1, NO_GROUP]], 2: [[2, 50], [3, 50]] },
+    { groupIds: [50], activeTabId: 1 },
+  );
+  await api.tabGroups.update(50, { collapsed: true });
+
+  await undoLastOrganization(api);
+
+  assert.equal(layout().length, 2);
   assert.equal(groups.get(50).collapsed, true);
 });

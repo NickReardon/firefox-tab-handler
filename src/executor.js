@@ -158,7 +158,7 @@ export async function applyOrganization(api, snapshot, plan) {
   return result;
 }
 
-export async function undoLastOrganization(api, { confirmed = false } = {}) {
+export async function undoLastOrganization(api) {
   const log = await createDebugLogger(api);
   const {
     [UNDO_KEY]: snapshot,
@@ -173,26 +173,21 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
       restoredGroups: 0,
       unchangedTabs: 0,
       unchangedGroups: 0,
+      skippedTabs: 0,
       warnings: ["No undo is available."],
     };
   }
 
-  // A missing layout means apply failed partway, so undo runs as recovery without asking.
-  if (
-    !confirmed &&
-    appliedLayout &&
-    JSON.stringify(await captureLayout(api, snapshot)) !== JSON.stringify(appliedLayout)
-  ) {
-    log("undo:confirmation-required");
-    return {
-      needsConfirmation: true,
-      message: "Tabs changed since the last action. Undo may revert those changes.",
-    };
-  }
+  // A missing layout means apply failed partway, so undo restores every tab as recovery.
+  const changedIds = appliedLayout
+    ? changedTabIds(appliedLayout, await captureLayout(api, snapshot))
+    : new Set();
+  const isRestorable = (tab) => !changedIds.has(tab.id);
 
   log("undo:start", {
     originalWindowCount: snapshot.windows.length,
     originalTabCount: snapshot.windows.flatMap((window) => window.tabs).length,
+    skippedTabIds: [...changedIds],
   });
 
   const warnings = [];
@@ -209,6 +204,11 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
   }
 
   for (const original of snapshot.windows) {
+    if (!original.tabs.some(isRestorable)) {
+      log("undo:window-skipped", { originalWindowId: original.id });
+      continue;
+    }
+
     try {
       await api.windows.get(original.id);
       windowIds.set(original.id, original.id);
@@ -237,6 +237,7 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
 
   for (const live of await api.tabs.query({})) {
     if (
+      isRestorable(live) &&
       originalGroupIds.has(live.id) &&
       live.groupId !== NO_GROUP &&
       live.groupId !== originalGroupIds.get(live.id)
@@ -256,13 +257,20 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
     ...snapshot.windows.filter((window) => window.id !== snapshot.focusedWindowId),
     ...snapshot.windows.filter((window) => window.id === snapshot.focusedWindowId),
   ];
+  const collapsedGroupIds = new Set();
   let restoredGroups = 0;
   let unchangedGroups = 0;
 
   for (const original of restoreWindows) {
     const targetWindowId = windowIds.get(original.id);
+
+    if (targetWindowId === undefined) {
+      continue;
+    }
+
     const groups = new Map(original.groups.map((group) => [group.id, group]));
-    const groupIds = original.tabs
+    const restorableTabs = original.tabs.filter(isRestorable);
+    const groupIds = restorableTabs
       .filter((tab) => tab.groupId !== NO_GROUP)
       .map((tab) => tab.groupId)
       .filter((groupId, index, ids) => ids.indexOf(groupId) === index);
@@ -274,7 +282,7 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
       if (!live) {
         const tabIds = [];
 
-        for (const expected of original.tabs.filter((tab) => tab.groupId === groupId)) {
+        for (const expected of restorableTabs.filter((tab) => tab.groupId === groupId)) {
           try {
             const tab = await api.tabs.get(expected.id);
 
@@ -306,6 +314,9 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
               color: group.color,
               collapsed: group.collapsed,
             });
+            if (group.collapsed) {
+              collapsedGroupIds.add(restoredGroupId);
+            }
           }
           await removeAnchor(targetWindowId);
           restoredGroups += 1;
@@ -323,14 +334,15 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
       }
 
       const needsMove = live.windowId !== targetWindowId;
-      const needsMetadata = group && (
-        live.title !== group.title ||
-        live.color !== group.color ||
-        live.collapsed !== group.collapsed
-      );
+      const applied = appliedLayout?.groups?.find((candidate) => candidate.id === groupId);
+      const metadata = group ? metadataToRestore(group, live, applied) : {};
+      const needsMetadata = Object.keys(metadata).length > 0;
+      if (metadata.collapsed ?? live.collapsed) {
+        collapsedGroupIds.add(groupId);
+      }
       const missingMemberIds = [];
 
-      for (const expected of original.tabs.filter((tab) => tab.groupId === groupId)) {
+      for (const expected of restorableTabs.filter((tab) => tab.groupId === groupId)) {
         try {
           const tab = await api.tabs.get(expected.id);
 
@@ -355,11 +367,7 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
           await api.tabGroups.move(groupId, { windowId: targetWindowId, index: -1 });
         }
         if (needsMetadata) {
-          await api.tabGroups.update(groupId, {
-            title: group.title,
-            color: group.color,
-            collapsed: group.collapsed,
-          });
+          await api.tabGroups.update(groupId, metadata);
         }
         for (const tabId of missingMemberIds) {
           const tab = await api.tabs.get(tabId);
@@ -383,7 +391,7 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
           originalWindowId: original.id,
           restoredWindowId: targetWindowId,
           moved: needsMove,
-          metadataUpdated: Boolean(needsMetadata),
+          metadataUpdated: needsMetadata,
           restoredMemberIds: missingMemberIds,
         });
       } catch (error) {
@@ -397,12 +405,19 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
 
   for (const original of restoreWindows) {
     const targetWindowId = windowIds.get(original.id);
+
+    if (targetWindowId === undefined) {
+      continue;
+    }
+
     const desiredTabs = [
       ...original.tabs.filter((tab) => tab.pinned),
       ...original.tabs.filter((tab) => !tab.pinned),
     ];
     const desiredIndexes = new Map(desiredTabs.map((tab, index) => [tab.id, index]));
-    const looseTabs = desiredTabs.filter((tab) => tab.groupId === NO_GROUP);
+    const looseTabs = desiredTabs.filter(
+      (tab) => tab.groupId === NO_GROUP && isRestorable(tab),
+    );
 
     for (const expected of looseTabs) {
       let live;
@@ -457,11 +472,24 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
 
     const activeTab = original.tabs.find((tab) => tab.active);
 
-    if (activeTab) {
+    // A changed active tab stays where the user put it, so it must not take focus.
+    if (activeTab && isRestorable(activeTab)) {
       try {
         await api.tabs.update(activeTab.id, { active: true });
       } catch {
         warnings.push(`Active tab ${activeTab.id} could not be restored.`);
+      }
+    }
+  }
+
+  // Moving a group to another window or activating a tab in it expands it, so groups
+  // are collapsed again once every tab is in place.
+  for (const live of await api.tabGroups.query({})) {
+    if (collapsedGroupIds.has(live.id) && !live.collapsed) {
+      try {
+        await api.tabGroups.update(live.id, { collapsed: true });
+      } catch (error) {
+        warnings.push(`Group ${live.id} could not be collapsed: ${error.message}`);
       }
     }
   }
@@ -505,6 +533,7 @@ export async function undoLastOrganization(api, { confirmed = false } = {}) {
     restoredGroups,
     unchangedTabs,
     unchangedGroups,
+    skippedTabs: changedIds.size,
     warnings,
   };
   log("undo:complete", result);
@@ -516,22 +545,53 @@ export async function hasUndoSnapshot(api) {
   return Boolean(snapshot);
 }
 
-// Records window, group, pin state, and relative order of the snapshot's tabs.
-// Tabs opened later are ignored, so new tabs alone do not require confirmation.
+// Records window, group, and pin state of the snapshot's tabs, and the metadata of
+// its groups. Tabs opened later are not tracked, so undo leaves them alone.
 async function captureLayout(api, snapshot) {
   const trackedIds = new Set(snapshot.windows.flatMap((window) => window.tabs.map((tab) => tab.id)));
-  const liveTabs = (await api.tabs.query({}))
-    .filter((tab) => trackedIds.has(tab.id))
-    .sort((a, b) => a.windowId - b.windowId || a.index - b.index);
-
-  const liveIds = new Set(liveTabs.map((tab) => tab.id));
+  const trackedGroupIds = new Set(
+    snapshot.windows.flatMap((window) => window.groups.map((group) => group.id)),
+  );
 
   return {
-    missingTabIds: [...trackedIds]
-      .filter((id) => !liveIds.has(id))
-      .sort((a, b) => a - b),
-    tabs: liveTabs.map((tab) => [tab.id, tab.windowId, tab.groupId, Boolean(tab.pinned)]),
+    groups: (await api.tabGroups.query({}))
+      .filter((group) => trackedGroupIds.has(group.id))
+      .map(({ id, title, color, collapsed }) => ({ id, title, color, collapsed })),
+    tabs: (await api.tabs.query({}))
+      .filter((tab) => trackedIds.has(tab.id))
+      .map((tab) => [tab.id, tab.windowId, tab.groupId, Boolean(tab.pinned)]),
   };
+}
+
+// Returns the original group metadata that undo should write back. A field that
+// changed since apply was edited by the user, so it is left alone. Without a
+// recorded state, apply failed partway and every difference is restored.
+function metadataToRestore(original, live, applied) {
+  return Object.fromEntries(
+    ["title", "color", "collapsed"]
+      .filter((field) => live[field] !== original[field])
+      .filter((field) => !applied || live[field] === applied[field])
+      .map((field) => [field, original[field]]),
+  );
+}
+
+// Returns tabs the user changed after apply: moved to another window or group,
+// pinned or unpinned, or closed. Undo skips them so it never reverts those changes.
+// Order is ignored because one drag shifts every later index, which would also
+// flag untouched tabs. Ceiling: a reorder within the same window and group is
+// reverted by undo. Upgrade path: compare each tab's preceding tracked neighbor.
+function changedTabIds(appliedLayout, liveLayout) {
+  const liveEntries = new Map(liveLayout.tabs.map((entry) => [entry[0], entry]));
+  const changed = new Set();
+
+  for (const applied of appliedLayout.tabs) {
+    const live = liveEntries.get(applied[0]);
+
+    if (!live || live.some((value, index) => value !== applied[index])) {
+      changed.add(applied[0]);
+    }
+  }
+  return changed;
 }
 
 // Firefox can add a tab to a group when tabs.move places it beside a member, not
