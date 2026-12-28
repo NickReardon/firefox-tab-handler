@@ -62,6 +62,7 @@ test("applies and validates a plan before closing source windows", async () => {
       remove: async (id) => { removedWindows.push(id); },
     },
     tabs: {
+      get: async (tabId) => tabs.get(tabId),
       query: async ({ windowId, pinned } = {}) => [...tabs.values()].filter(
         (tab) => (windowId === undefined || tab.windowId === windowId) &&
           (pinned === undefined || tab.pinned === pinned),
@@ -120,6 +121,7 @@ test("applies and validates a plan before closing source windows", async () => {
         return groups.get(groupId);
       },
       get: async (groupId) => groups.get(groupId),
+      query: async () => [...groups.values()],
     },
   };
 
